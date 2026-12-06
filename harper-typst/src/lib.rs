@@ -1,3 +1,4 @@
+mod ignore_block;
 mod offset_cursor;
 mod typst_translator;
 
@@ -15,6 +16,9 @@ pub struct Typst;
 
 impl Parser for Typst {
     fn parse(&self, source: &[char]) -> Vec<Token> {
+        // Blank out content blocks marked with an ignore directive before the
+        // Typst parser sees them, keeping spans aligned.
+        let source = ignore_block::mask_ignored_blocks(source);
         let source_str: String = source.iter().collect();
 
         // Transform the source into an AST through the `typst_syntax` crate
@@ -96,5 +100,24 @@ mod tests {
             .collect_vec();
 
         assert_eq!(spans, vec![(7, 8), (12, 13)]);
+    }
+
+    #[test]
+    fn issue_1198_ignore_block_directive_masks_the_block() {
+        let source =
+            "#quote(block: true)[\n// harper: ignore-block\nIgnored words here.\n]\nAfter words";
+        let chars: Vec<char> = source.chars().collect();
+        let tokens = Typst.parse_str(source);
+        let words = tokens
+            .iter()
+            .filter_map(|token| match token.kind {
+                harper_core::TokenKind::Word(_) => {
+                    Some(token.span.get_content(&chars).iter().collect::<String>())
+                }
+                _ => None,
+            })
+            .collect_vec();
+
+        assert_eq!(words, vec!["After", "words"]);
     }
 }
